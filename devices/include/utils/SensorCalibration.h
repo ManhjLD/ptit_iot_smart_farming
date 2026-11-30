@@ -24,7 +24,7 @@ namespace DS18B20Config {
 }
 
 namespace SoilMoistureCalibration {
-    extern const int DRY_VALUE;    // 0% moisture (completely dry)
+    extern const int DRY_VALUE;    // 0%    moisture (completely dry)
     extern const int WET_VALUE;    // 100% moisture (completely wet)
     
     int convertToPercentage(int rawValue);
@@ -49,7 +49,7 @@ namespace RelayThresholds {
 
 namespace Timing {
     const unsigned long SENSOR_INTERVAL = 2000;  
-    const unsigned long SEND_INTERVAL = 120000;  
+    const unsigned long SEND_INTERVAL = 60000;   // send sensor data once per minute
 }
 
 namespace CalibrationUtils {

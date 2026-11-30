@@ -461,7 +461,7 @@ const handleRelayMessage = async (topic, payload) => {
     }
 };
 const monitorDeviceHeartbeats = async () => {
-    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 120000);
+    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 60000);
     const staleAfterMs = Math.max(1000, heartbeatIntervalMs) * 3;
     const cutoff = new Date(Date.now() - staleAfterMs);
     const staleDevices = await prisma.device.findMany({
@@ -555,6 +555,6 @@ export const startMqttListeners = async () => {
         monitorDeviceHeartbeats().catch((error) => {
             console.error('[MQTT] Failed to monitor device heartbeats:', error);
         });
-    }, Math.max(10_000, Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 120000) / 2));
+    }, Math.max(10_000, Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 60000) / 2));
     heartbeatMonitor.unref();
 };

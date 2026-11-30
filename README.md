@@ -75,7 +75,7 @@ pio run --target uploadfs
 pio device monitor
 ```
 
-Firmware đọc cảm biến mỗi 2 giây và gửi telemetry theo cấu hình hiện tại mỗi 120 giây. Relay tự bật khi độ ẩm đất không vượt quá 10%; thiết bị kiểm tra mưa, mực nước và tính hợp lệ của dữ liệu trước khi thực hiện lệnh bật từ xa.
+Firmware đọc cảm biến mỗi 2 giây và gửi telemetry mỗi 60 giây. Khi MQTT mất kết nối, firmware lưu tối đa 512 bản tin gần nhất trong SPIFFS (khoảng 8 giờ 32 phút ở chu kỳ gửi hiện tại), rồi gửi lại theo thứ tự cũ nhất trước khi gửi các bản tin mới. Nếu hàng đợi đầy, bản tin cũ nhất bị loại để giữ dữ liệu mới hơn. Relay tự bật khi độ ẩm đất không vượt quá 10%; thiết bị kiểm tra mưa, mực nước và tính hợp lệ của dữ liệu trước khi thực hiện lệnh bật từ xa.
 
 ## MQTT
 

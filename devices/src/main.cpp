@@ -42,6 +42,10 @@ bool sensorDataValid = false;
 void setup() {
     Serial.begin(115200);
     delay(1000);
+
+    if (!mqttClient.beginStorage()) {
+        Serial.println("Warning: offline sensor data cannot be saved");
+    }
     
     modemRelay.begin();  
     delay(2000);
@@ -242,9 +246,9 @@ void sendDataToMQTT() {
     );
     
     if (success) {
-        Serial.println("✓ Sensor data published to MQTT successfully");
+        Serial.println("✓ Sensor data published or saved for retry");
     } else {
-        Serial.println("✗ Failed to publish sensor data to MQTT");
+        Serial.println("✗ Sensor data was neither published nor saved");
     }
 }
 

@@ -28,13 +28,21 @@ private:
     
     unsigned long lastReconnectAttempt;
     unsigned long lastWiFiReconnectAttempt;
+    unsigned long lastQueueFlushAttempt;
     bool isConnectedFlag;
     bool mqttTransportReady;
+    bool storageReady;
     static const unsigned long RECONNECT_INTERVAL = 5000;
     static const unsigned long WIFI_RECONNECT_INTERVAL = 5000;
+    static const unsigned long QUEUE_FLUSH_INTERVAL = 500;
     static const int MAX_WIFI_ATTEMPTS = 20;
     
     bool loadCertificates();
+    bool hasQueuedSensorData();
+    size_t queuedSensorDataCount();
+    bool enqueueSensorData(const String& jsonString);
+    bool removeOldestQueuedSensorData();
+    void flushQueuedSensorData();
     void handleMessage(char* topic, byte* payload, unsigned int length);
 
 public:
@@ -42,6 +50,7 @@ public:
                const char* deviceId, const char* sensorTopic, const char* relayTopic, 
                const char* statusTopic, const char* relayCommandTopic);
     
+    bool beginStorage();
     bool connectWiFi(const char* ssid, const char* password);
     bool connectMQTT();
     void loop();

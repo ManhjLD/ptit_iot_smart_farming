@@ -2,8 +2,8 @@
 
 // Soil Moisture Sensor Calibration Values
 namespace SoilMoistureCalibration {
-    const int DRY_VALUE = 2945;    // 0% moisture (completely dry)
-    const int WET_VALUE = 1390;    // 100% moisture (completely wet)
+    const int DRY_VALUE = 600;    // 0% moisture (completely dry)
+    const int WET_VALUE = 50;    // 100% moisture (completely wet)
     
     int convertToPercentage(int rawValue) {
         // Convert raw soil moisture value to percentage
@@ -24,8 +24,8 @@ namespace SoilMoistureCalibration {
 
 // Water Level Sensor Calibration Values
 namespace WaterLevelCalibration {
-    const int LOW_THRESHOLD = 350;     // Below this = Low
-    const int MEDIUM_THRESHOLD = 400;  // Below this = Medium, above = High
+    const int LOW_THRESHOLD = 1000;     // Below this = Low
+    const int MEDIUM_THRESHOLD = 1700;  // Below this = Medium, above = High
     
     String determineStatus(int rawValue) {
         // Determine water level status based on raw value

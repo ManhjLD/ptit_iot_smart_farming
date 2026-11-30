@@ -79,7 +79,7 @@ commandRouter.post('/devices/:deviceId/commands', async (c) => {
     if (!device || device.lifecycle !== 'ACTIVE') {
         return c.json({ success: false, message: 'Device is not active' }, 409);
     }
-    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 120000);
+    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 60000);
     if (!device.online || !device.lastSeen ||
         Date.now() - device.lastSeen.getTime() > Math.max(1000, heartbeatIntervalMs) * 3) {
         return c.json({ success: false, message: 'Device is offline; command was not sent' }, 409);

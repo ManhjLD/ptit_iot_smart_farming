@@ -55,7 +55,7 @@ export async function canResolveAlert(alert) {
     }
     if (!SENSOR_ALERT_RULES.includes(alert.ruleCode)) return false;
 
-    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 120000);
+    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 60000);
     const freshAfterMs = Math.max(1000, heartbeatIntervalMs) * 3;
     const latest = await prisma.sensorData.findFirst({
         where: {

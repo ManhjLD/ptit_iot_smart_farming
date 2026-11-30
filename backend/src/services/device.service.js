@@ -15,7 +15,7 @@ export const getDeviceRegistry = async (deviceIds) => {
         orderBy: { lastSeen: 'desc' },
         take: 100,
     });
-    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 120000);
+    const heartbeatIntervalMs = Number(process.env.DEVICE_HEARTBEAT_INTERVAL_MS ?? 60000);
     const staleAfterMs = Math.max(1000, heartbeatIntervalMs) * 3;
     const now = Date.now();
 

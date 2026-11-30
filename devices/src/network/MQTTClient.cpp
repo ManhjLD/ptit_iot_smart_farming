@@ -3,9 +3,16 @@
 #include <WiFiUdp.h>
 #include <time.h>
 #include <SPIFFS.h>
+#include <esp_system.h>
 
 WiFiUDP ntpUDP;
 NTPClient timeClient(ntpUDP, "pool.ntp.org", 0, 60000);
+
+namespace {
+const char* SENSOR_QUEUE_PATH = "/sensor_queue.jsonl";
+const char* SENSOR_QUEUE_TEMP_PATH = "/sensor_queue.tmp";
+const size_t MAX_SENSOR_QUEUE_RECORDS = 512;
+}
 
 extern bool remoteRelayCommand;
 extern bool remoteRelayStatus;
@@ -22,7 +29,8 @@ MQTTClient::MQTTClient(const char* server, int port, const char* user, const cha
       sensorDataTopic(sensorTopic), relayLogTopic(relayTopic), 
       statusTopic(statusTopic), relayCommandTopic(relayCommandTopic),
       lastReconnectAttempt(0), lastWiFiReconnectAttempt(0),
-      isConnectedFlag(false), mqttTransportReady(false) {
+      lastQueueFlushAttempt(0), isConnectedFlag(false), mqttTransportReady(false),
+      storageReady(false) {
     
     Serial.println("MQTT Client initialized for EMQX Cloud");
     Serial.printf("Server: %s:%d\n", mqttServer, mqttPort);
@@ -31,12 +39,38 @@ MQTTClient::MQTTClient(const char* server, int port, const char* user, const cha
                   sensorDataTopic, relayLogTopic, statusTopic, relayCommandTopic);
 }
 
+bool MQTTClient::beginStorage() {
+    bool mountedNow = false;
+    if (!storageReady) {
+        if (!SPIFFS.begin(false)) {
+            Serial.println("Failed to mount SPIFFS; offline sensor queue is unavailable");
+            return false;
+        }
+        storageReady = true;
+        mountedNow = true;
+    }
+
+    if (!SPIFFS.exists(SENSOR_QUEUE_PATH) && SPIFFS.exists(SENSOR_QUEUE_TEMP_PATH)) {
+        if (!SPIFFS.rename(SENSOR_QUEUE_TEMP_PATH, SENSOR_QUEUE_PATH)) {
+            Serial.println("Failed to recover the offline sensor queue from its temporary file");
+            return false;
+        }
+    } else if (SPIFFS.exists(SENSOR_QUEUE_PATH) && SPIFFS.exists(SENSOR_QUEUE_TEMP_PATH)) {
+        if (!SPIFFS.remove(SENSOR_QUEUE_TEMP_PATH)) {
+            Serial.println("Failed to remove a stale temporary sensor queue file");
+        }
+    }
+
+    if (mountedNow) {
+        Serial.println("SPIFFS mounted; offline sensor queue is ready");
+    }
+    return true;
+}
+
 bool MQTTClient::loadCertificates() {
     Serial.println("Loading CA certificates for EMQX Cloud TLS connection");
     
-    if (!SPIFFS.begin(true)) {
-        Serial.println("Failed to mount SPIFFS filesystem");
-        Serial.println("Run 'pio run --target uploadfs' to upload certificates");
+    if (!beginStorage()) {
         return false;
     }
     
@@ -121,6 +155,193 @@ bool MQTTClient::loadCertificates() {
     return true;
 }
 
+size_t MQTTClient::queuedSensorDataCount() {
+    if (!SPIFFS.exists(SENSOR_QUEUE_PATH)) {
+        return 0;
+    }
+
+    File queueFile = SPIFFS.open(SENSOR_QUEUE_PATH, FILE_READ);
+    if (!queueFile) {
+        Serial.println("Failed to open the offline sensor queue for reading");
+        return MAX_SENSOR_QUEUE_RECORDS;
+    }
+
+    size_t count = 0;
+    while (queueFile.available()) {
+        String record = queueFile.readStringUntil('\n');
+        if (record.length() > 0) {
+            ++count;
+        }
+    }
+    queueFile.close();
+    return count;
+}
+
+bool MQTTClient::hasQueuedSensorData() {
+    if (!SPIFFS.exists(SENSOR_QUEUE_PATH)) {
+        return false;
+    }
+
+    File queueFile = SPIFFS.open(SENSOR_QUEUE_PATH, FILE_READ);
+    if (!queueFile) {
+        Serial.println("Failed to inspect the offline sensor queue");
+        return true;
+    }
+
+    const bool hasRecords = queueFile.available();
+    queueFile.close();
+    return hasRecords;
+}
+
+bool MQTTClient::enqueueSensorData(const String& jsonString) {
+    if (!beginStorage()) {
+        Serial.println("Cannot queue sensor data because SPIFFS is unavailable");
+        return false;
+    }
+
+    size_t queueCount = queuedSensorDataCount();
+    while (queueCount >= MAX_SENSOR_QUEUE_RECORDS) {
+        if (!removeOldestQueuedSensorData()) {
+            Serial.println("Offline sensor queue is full and its oldest record could not be removed");
+            return false;
+        }
+        Serial.println("Offline sensor queue is full; discarded its oldest record to retain newer data");
+        --queueCount;
+    }
+
+    File queueFile = SPIFFS.open(SENSOR_QUEUE_PATH, FILE_APPEND);
+    if (!queueFile) {
+        Serial.println("Failed to open the offline sensor queue for writing");
+        return false;
+    }
+
+    const size_t written = queueFile.println(jsonString);
+    queueFile.close();
+    if (written == 0) {
+        Serial.println("Failed to write sensor data to the offline queue");
+        return false;
+    }
+
+    Serial.printf("Sensor data saved to offline queue (%u/%u records)\n",
+                  static_cast<unsigned>(queueCount + 1),
+                  static_cast<unsigned>(MAX_SENSOR_QUEUE_RECORDS));
+    return true;
+}
+
+bool MQTTClient::removeOldestQueuedSensorData() {
+    File source = SPIFFS.open(SENSOR_QUEUE_PATH, FILE_READ);
+    if (!source) {
+        Serial.println("Failed to open the offline sensor queue for compaction");
+        return false;
+    }
+
+    if (SPIFFS.exists(SENSOR_QUEUE_TEMP_PATH) &&
+        !SPIFFS.remove(SENSOR_QUEUE_TEMP_PATH)) {
+        source.close();
+        Serial.println("Failed to clear the temporary sensor queue file");
+        return false;
+    }
+
+    File destination = SPIFFS.open(SENSOR_QUEUE_TEMP_PATH, FILE_WRITE);
+    if (!destination) {
+        source.close();
+        Serial.println("Failed to create a temporary sensor queue file");
+        return false;
+    }
+
+    bool skippedOldest = false;
+    bool writeSucceeded = true;
+    while (source.available()) {
+        String record = source.readStringUntil('\n');
+        if (record.length() == 0) {
+            continue;
+        }
+        if (!skippedOldest) {
+            skippedOldest = true;
+            continue;
+        }
+        if (destination.println(record) == 0) {
+            writeSucceeded = false;
+            break;
+        }
+    }
+    source.close();
+    destination.close();
+
+    if (!writeSucceeded || !skippedOldest) {
+        SPIFFS.remove(SENSOR_QUEUE_TEMP_PATH);
+        Serial.println("Failed to rewrite the offline sensor queue");
+        return false;
+    }
+
+    if (!SPIFFS.remove(SENSOR_QUEUE_PATH)) {
+        Serial.println("Failed to replace the offline sensor queue");
+        return false;
+    }
+    if (!SPIFFS.rename(SENSOR_QUEUE_TEMP_PATH, SENSOR_QUEUE_PATH)) {
+        Serial.println("Failed to finalize the offline sensor queue; recovery will be attempted on reboot");
+        return false;
+    }
+    return true;
+}
+
+void MQTTClient::flushQueuedSensorData() {
+    if (!mqttClient.connected()) {
+        return;
+    }
+
+    const unsigned long now = millis();
+    if (now - lastQueueFlushAttempt < QUEUE_FLUSH_INTERVAL) {
+        return;
+    }
+    lastQueueFlushAttempt = now;
+
+    if (!beginStorage()) {
+        return;
+    }
+
+    if (!SPIFFS.exists(SENSOR_QUEUE_PATH)) {
+        return;
+    }
+
+    File queueFile = SPIFFS.open(SENSOR_QUEUE_PATH, FILE_READ);
+    if (!queueFile) {
+        Serial.println("Failed to open the offline sensor queue for delivery");
+        return;
+    }
+
+    String payload = queueFile.readStringUntil('\n');
+    queueFile.close();
+    if (payload.length() == 0) {
+        return;
+    }
+
+    JsonDocument doc;
+    if (deserializeJson(doc, payload)) {
+        Serial.println("Discarding a malformed offline sensor record");
+        removeOldestQueuedSensorData();
+        return;
+    }
+
+    if (!mqttClient.publish(sensorDataTopic, payload.c_str())) {
+        Serial.printf(
+            "Failed to send queued sensor data; retrying (MQTT state=%d, connected=%d, WiFi=%d, payload=%u bytes)\n",
+            mqttClient.state(),
+            mqttClient.connected() ? 1 : 0,
+            static_cast<int>(WiFi.status()),
+            static_cast<unsigned>(payload.length())
+        );
+        return;
+    }
+
+    if (!removeOldestQueuedSensorData()) {
+        Serial.println("Queued sensor data was sent but could not be removed; it may be delivered again");
+        return;
+    }
+    Serial.printf("Queued sensor data delivered; %u records remain\n",
+                  static_cast<unsigned>(queuedSensorDataCount()));
+}
+
 bool MQTTClient::connectWiFi(const char* ssid, const char* password) {
     wifiSsid = ssid;
     wifiPassword = password;
@@ -178,7 +399,7 @@ bool MQTTClient::connectWiFi(const char* ssid, const char* password) {
         
         mqttClient.setClient(wifiClientSecure);
         mqttClient.setServer(mqttServer, mqttPort);
-        if (!mqttClient.setBufferSize(512)) {
+        if (!mqttClient.setBufferSize(1024)) {
             Serial.println("Failed to allocate MQTT packet buffer");
             return false;
         }
@@ -290,6 +511,7 @@ void MQTTClient::loop() {
         }
     } else {
         mqttClient.loop();
+        flushQueuedSensorData();
     }
 }
 
@@ -348,11 +570,6 @@ void MQTTClient::handleMessage(char* topic, byte* payload, unsigned int length) 
 }
 
 bool MQTTClient::publishSensorData(float temp, float humidity, int soilMoisture, float soilTemp, bool rain, String waterLevel) {
-    if (!mqttClient.connected()) {
-        Serial.println("MQTT not connected, cannot publish sensor data");
-        return false;
-    }
-
     JsonDocument doc;
     doc["temperature"] = temp;
     doc["humidity"] = humidity;
@@ -360,18 +577,51 @@ bool MQTTClient::publishSensorData(float temp, float humidity, int soilMoisture,
     doc["soilTemperature"] = soilTemp;
     doc["rainDetected"] = rain;
     doc["waterLevel"] = waterLevel;
+    doc["schema_version"] = 1;
+    doc["device_id"] = deviceId;
+    doc["sensor_valid"] = true;
+
+    JsonObject sensorValidity = doc["sensor_validity"].to<JsonObject>();
+    sensorValidity["air_temperature"] = true;
+    sensorValidity["humidity"] = true;
+    sensorValidity["soil_moisture"] = true;
+    sensorValidity["soil_temperature"] = true;
+    sensorValidity["rain"] = true;
+    sensorValidity["water_level"] = true;
+
+    const time_t measuredAt = time(nullptr);
+    const bool hasValidTime = measuredAt >= 1704067200;
+    const uint32_t sequence = hasValidTime
+        ? (static_cast<uint32_t>(measuredAt) & 0x7fffffffUL)
+        : (millis() & 0x7fffffffUL);
+    doc["sequence"] = sequence;
+    if (hasValidTime) {
+        doc["measured_at_epoch"] = static_cast<uint32_t>(measuredAt);
+    }
+
+    String messageId = String(deviceId) + "-" +
+                       String(static_cast<uint32_t>(esp_random()), HEX) + "-" +
+                       String(sequence);
+    doc["message_id"] = messageId;
 
     String jsonString;
     serializeJson(doc, jsonString);
 
-    if (mqttClient.publish(sensorDataTopic, jsonString.c_str())) {
+    if (mqttClient.connected() && !hasQueuedSensorData() &&
+        mqttClient.publish(sensorDataTopic, jsonString.c_str())) {
         Serial.println("Sensor data published successfully");
         Serial.println("Data: " + jsonString);
         return true;
-    } else {
-        Serial.println("Failed to publish sensor data");
-        return false;
     }
+
+    if (mqttClient.connected() && !hasQueuedSensorData()) {
+        Serial.println("Failed to publish sensor data; saving it for retry");
+    } else if (!mqttClient.connected()) {
+        Serial.println("MQTT not connected; saving sensor data for retry");
+    } else {
+        Serial.println("Older sensor data is queued; preserving message order");
+    }
+    return enqueueSensorData(jsonString);
 }
 
 bool MQTTClient::publishRelayLog(bool relayStatus, String reason, String commandId) {
