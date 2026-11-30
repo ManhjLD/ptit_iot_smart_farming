@@ -7,7 +7,6 @@
 #include "sensors/RainSensor.h"
 #include "sensors/WaterLevelSensor.h"
 #include "actuators/RelayController.h"
-#include "actuators/ModemRelay.h"
 #include "network/MQTTClient.h"
 #include <time.h>
 
@@ -23,7 +22,6 @@ SoilTemperatureSensor soilTempSensor(Pins::SOIL_TEMP_PIN);
 RainSensor rainSensor(Pins::RAIN_SENSOR_PIN);
 WaterLevelSensor waterSensor(Pins::WATER_LEVEL_PIN);
 RelayController relay(Pins::RELAY_PIN);
-ModemRelay modemRelay(Pins::MODEM_RELAY_PIN);
 
 MQTTClient mqttClient(MQTT_SERVER, MQTT_PORT, MQTT_USERNAME, MQTT_PASSWORD,
                       CLIENT_ID, SENSOR_TOPIC, RELAY_TOPIC, STATUS_TOPIC, COMMAND_TOPIC);
@@ -46,10 +44,7 @@ void setup() {
     if (!mqttClient.beginStorage()) {
         Serial.println("Warning: offline sensor data cannot be saved");
     }
-    
-    modemRelay.begin();  
-    delay(2000);
-    
+
     Serial.println("=== Smart Irrigation System with MQTT ===");
     
     initializeComponents();
@@ -107,8 +102,8 @@ void initializeComponents() {
     
     Serial.printf("DHT11 on GPIO%d, Soil moisture on GPIO%d, Relay on GPIO%d\n", 
                   Pins::DHT11_PIN, Pins::SOIL_MOISTURE_PIN, Pins::RELAY_PIN);
-    Serial.printf("Rain sensor on GPIO%d, Water level on GPIO%d, Modem relay on GPIO%d\n", 
-                  Pins::RAIN_SENSOR_PIN, Pins::WATER_LEVEL_PIN, Pins::MODEM_RELAY_PIN);
+    Serial.printf("Rain sensor on GPIO%d, Water level on GPIO%d\n",
+                  Pins::RAIN_SENSOR_PIN, Pins::WATER_LEVEL_PIN);
 }
 
 bool readAllSensors() {

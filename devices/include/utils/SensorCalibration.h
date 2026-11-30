@@ -9,7 +9,6 @@ namespace Pins {
     const int SOIL_MOISTURE_PIN = 35;  // GPIO35 (ADC1 - safe with WiFi)
     const int SOIL_TEMP_PIN = 27;      // GPIO27 for DS18B20 soil temperature sensor
     const int RELAY_PIN = 5;           // GPIO5 for relay control
-    const int MODEM_RELAY_PIN = 19;    // GPIO19 for modem power relay
     const int RAIN_SENSOR_PIN = 18;    // GPIO18 for digital rain detection
     const int WATER_LEVEL_PIN = 34;    // GPIO34 for water level sensor (analog - ADC capable)
 }

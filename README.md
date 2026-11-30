@@ -1,6 +1,6 @@
 # Smart Farming IoT
 
-Hệ thống tưới thông minh dùng ESP32 để đọc cảm biến, điều khiển máy bơm qua relay và gửi dữ liệu MQTT tới backend. Dashboard web hỗ trợ theo dõi chỉ số, trạng thái thiết bị, cảnh báo, nhật ký và điều khiển bơm theo quyền.
+Hệ thống tưới thông minh dùng ESP32 để đọc cảm biến, điều khiển máy bơm qua relay và gửi dữ liệu MQTT tới backend bằng Wi-Fi. Hệ thống chỉ sử dụng Wi-Fi, không dùng SIM, modem di động hay kết nối 3G/4G. Dashboard web hỗ trợ theo dõi chỉ số, trạng thái thiết bị, cảnh báo, nhật ký và điều khiển bơm theo quyền.
 
 ## Kiến trúc
 
@@ -32,7 +32,7 @@ ESP32 ── MQTT/TLS ── MQTT broker ── Backend Node.js ── PostgreSQ
 - Node.js 18 trở lên và npm.
 - PostgreSQL; MQTT broker hỗ trợ TLS.
 - PlatformIO Core để biên dịch và nạp firmware.
-- ESP32 cùng các cảm biến/relay theo sơ đồ trong `assets/devices.png`.
+- ESP32 kết nối Wi-Fi cùng các cảm biến/relay theo sơ đồ trong `assets/devices.png`; không cần modem hoặc SIM di động.
 
 ## Chạy backend
 
@@ -65,7 +65,7 @@ Dashboard mặc định chạy tại `http://localhost:3000`. Cấu hình `NEXT_
 
 ## Nạp firmware ESP32
 
-Từ thư mục `devices/`, sao chép `include/config.example.h` thành `include/config.h`, rồi điền thông tin Wi-Fi và MQTT tại máy phát triển. Đặt chứng thư CA của broker tại `data/emqxsl-ca.crt`.
+Từ thư mục `devices/`, sao chép `include/config.example.h` thành `include/config.h`, rồi điền thông tin Wi-Fi và MQTT tại máy phát triển. ESP32 kết nối mạng bằng Wi-Fi; không cần SIM/4G. Đặt chứng thư CA của broker tại `data/emqxsl-ca.crt`.
 
 ```powershell
 cd devices
